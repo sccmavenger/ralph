@@ -48,7 +48,9 @@ Windows checks, with final unit checks on the approved Node 24.21.0 runtime:
   Advisor files: passed. No repository-wide lint-clean claim.
 - Prisma generate and validate: passed; these do not apply migrations.
 - Production Next.js build and generated route type checks: passed initially
-  on Node 22.22.0; final Node 24 release verification recorded below.
+  on Node 22.22.0, then passed again on Node 24.21.0 after rebasing onto latest
+  accepted main. All 70 static pages generated. The final standalone server
+  on Node 24.21.0 passed all 56 browser checks again (38.2 seconds).
 - **56 browser tests passed** against the production build: dashboard failure
   recovery, DD selection/intelligence/recommendations/retry, Investment Planner
   details/priorities/mobile layout, inventory filtering/error recovery, and
@@ -89,7 +91,28 @@ captured-token setup or port-3000-killing teardown.
   No provision/preview/up is permitted by repository production drift rules.
 - Rollback revision: `ca-web-47le33tuyu2mg--azd-1789609307`.
 
-Deployment and live verification results will be appended after release.
+## Production release and verification — completed 2026-12-08
+
+- `azd deploy web --no-prompt` succeeded in 4m35s. ACR remote Linux/Alpine
+  build `cf41` succeeded, using Node `24.21.0-alpine`; no build checks skipped.
+- Deployed source commit: `1a55666cefc61d0c9c55541ba0b722881ed35598`.
+  Subsequent commit updates this release record only.
+- Image: `cr47le33tuyu2mg.azurecr.io/msf-companion/web-msf-companion-prod:azd-deploy-1796704816`.
+  Digest: `sha256:adca51d6bdd9c4c54fb76cc4e743e76e6d288d4e40d9a6dce6599a0d4f1efec5`.
+- New revision: `ca-web-47le33tuyu2mg--azd-1796705067`; active, Healthy,
+  Running, Succeeded, latest-ready, with 100% ingress traffic.
+- `azd show --output json` confirms the existing web endpoint. Both the
+  direct endpoint and `https://themsftoolkit.com/` return 200; `/faq` returns
+  200; `/planner` and `/analyze/dd-planner` return expected unauthenticated
+  307 redirects; Planner gaps/priorities/DD APIs return 401 without a session.
+- Before/after container environment comparison is identical. System identity
+  is unchanged; ACR uses system identity; `database-url-kv` remains a system
+  identity Key Vault reference. Both required resource-scoped roles remain.
+- Legacy Function remains Stopped. No provisioning, migrations, billing
+  operations, or email sends were performed.
+- GitHub review: https://github.com/sccmavenger/ralph/pull/17. Production release
+  was explicitly authorized; the PR has not been merged. Technical review-ready
+  with the live-account and integration-test limits below.
 
 ## Limits
 
