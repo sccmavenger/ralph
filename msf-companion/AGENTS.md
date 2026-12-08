@@ -73,6 +73,19 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## MSF API patterns
 
+- Planner, farming, and Tower roster consumers share `fetchFullRoster` from
+  `msf-roster.ts`: sequential pages of 25, with completeness and duplicate-page
+  checks. Never request an entire detailed roster or pages of 200/500.
+- `fetchPlannerInputs` retries the roster/events operation once after upstream
+  401/403 and a successful token refresh. Refreshing a token without replaying
+  the operation still returns an error to the user.
+- API route modules may export only Next.js-supported route fields. Keep
+  reusable helpers in `src/lib`; a helper export can pass ordinary TypeScript
+  but fail the production build's generated route checks.
+- Browser failure/retry fixtures must switch response state explicitly before
+  clicking Retry; do not assume React Strict Mode's development-only request
+  count when running tests against production builds.
+
 - Always paginate collection endpoints. In particular, omitting `perPage` from
   `/game/v1/characters` asks the MSF API to return the full catalog and will
   eventually trigger its HTTP 472 `RESPONSE_TOO_LARGE` limit as the catalog
