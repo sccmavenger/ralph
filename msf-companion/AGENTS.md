@@ -131,6 +131,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## Dark Dimension Planner patterns
 
+- DD room requests reject `nodeCombat=full` with HTTP 422 `PROHIBITED_VALUE`.
+  Fetch room metadata/requirements first, then resolve `combatId` through
+  `/game/v1/nodeCombats/{combatId}?lang=en&charInfo=full&difficulty=0`.
+  Cache only after combat succeeds; missing combat must remain retryable.
+
 - Every field inside one MSF `CharacterFilter` is ANDed, including
   `anyCharacters`; the array of filters is ORed. `specificCharacters` is a
   separate team-level rule and every listed character must be reserved in the
