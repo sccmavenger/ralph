@@ -38,12 +38,14 @@ describe("Tower History API Route", () => {
       expect(data).toEqual([]);
     });
 
-    it("returns 401 when not authenticated", async () => {
+    it("returns empty history without querying private records when not authenticated", async () => {
       (getSession as any).mockResolvedValue({ accessToken: undefined });
       (getScopelyId as any).mockResolvedValue(null);
 
       const response = await GET();
-      expect(response.status).toBe(401);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([]);
+      expect(prisma.towerResult.findMany).not.toHaveBeenCalled();
     });
 
     it("returns tower results sorted by completedAt desc", async () => {
