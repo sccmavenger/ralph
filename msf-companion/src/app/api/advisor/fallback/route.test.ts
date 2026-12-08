@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDefaultFallback } from "./route";
+import { getDefaultFallback } from "@/lib/advisor-fallback";
 
 describe("Advisor default fallback", () => {
   it("is honest general guidance rather than fabricated current meta data", () => {

@@ -195,7 +195,7 @@ async function fetchCharacters(token: string): Promise<CharacterInfo[]> {
 /* ---------- Roster fetch with pagination (sequential) ---------- */
 
 async function fetchFullRoster(token: string) {
-  const PER_PAGE = 200;
+  const PER_PAGE = 25;
   const page1 = await msfApiFetchWithRetry<{ data?: RawRosterChar[]; meta?: { perTotal?: number } }>({
     path: `/player/v1/roster?charInfo=full&traitFormat=id&page=1&perPage=${PER_PAGE}`,
     accessToken: token,

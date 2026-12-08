@@ -195,11 +195,12 @@ test.describe("DD Node Intelligence", () => {
   test("Enemy-data failure is visible and retryable", async ({ page }) => {
     await setupMockRoutes(page);
     let attempts = 0;
+    let recover = false;
     await page.route("**/api/msf/planner/dd/dd7/A1*", async (route) => {
       attempts++;
-      // React Strict Mode mounts effects twice in the dev server, so keep both
-      // initial requests failing and let the explicit retry succeed.
-      if (attempts <= 2) {
+      // Keep initial requests failing in both production and Strict Mode;
+      // recovery is controlled by the user's retry, not effect mount counts.
+      if (!recover) {
         return route.fulfill({
           status: 503,
           contentType: "application/json",
@@ -220,9 +221,11 @@ test.describe("DD Node Intelligence", () => {
       page.getByText("Game servers are in maintenance."),
     ).toBeVisible();
 
+    const initialAttempts = attempts;
+    recover = true;
     await page.getByRole("button", { name: "Retry enemy data" }).click();
 
     await expect(page.getByTestId("node-intel-panel")).toBeVisible();
-    expect(attempts).toBe(3);
+    expect(attempts).toBe(initialAttempts + 1);
   });
 });
