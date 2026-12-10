@@ -1,5 +1,6 @@
 import { msfApiFetch } from "@/lib/msf-api";
 import { getCached, setCache } from "@/lib/planner-cache";
+import { fetchAllEvents, eventTimeMs } from "@/lib/msf-events";
 
 interface RawEvent {
   id: string;
@@ -115,8 +116,7 @@ function traitId(t: string | { id: string }): string {
 
 function toISOString(t: number | string | undefined): string {
   if (!t) return "";
-  if (typeof t === "number") return new Date(t * 1000).toISOString();
-  return t;
+  return new Date(eventTimeMs(t)).toISOString();
 }
 
 function filterFromCharacterFilter(f: CharacterFilter): EncounterFilter {
@@ -286,15 +286,12 @@ export async function fetchNormalizedEvents(
     if (cached) return cached;
   }
 
-  const raw = await msfApiFetch<{ data?: RawEvent[] }>({
-    path: "/game/v1/events?perPage=50&eventInfo=full",
-    accessToken,
-  });
+  const raw = await fetchAllEvents<RawEvent>(accessToken);
 
   const nowEpoch = Math.floor(Date.now() / 1000);
-  const events = (raw.data ?? []).filter((e) => {
+  const events = raw.filter((e) => {
     if (!e.endTime || e.type === "info") return false;
-    const endEpoch = typeof e.endTime === "number" ? e.endTime : new Date(String(e.endTime)).getTime() / 1000;
+    const endEpoch = eventTimeMs(e.endTime) / 1000;
     return endEpoch > nowEpoch;
   });
 

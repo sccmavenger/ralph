@@ -73,6 +73,13 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## MSF API patterns
 
+- Read all event catalog pages with `fetchAllEvents`; permanent unlock events can
+  fill the first page and hide current events. Global event expiry is not player
+  completion, and player progress must never enter the shared public cache.
+- Match Tower events to live definition names. New character towers such as
+  `survivaltower_cyclops` do not follow the old `mighty` family naming convention;
+  never substitute an arbitrary layout when an active event cannot be matched.
+
 - Planner, farming, and Tower roster consumers share `fetchFullRoster` from
   `msf-roster.ts`: sequential pages of 25, with completeness and duplicate-page
   checks. Never request an entire detailed roster or pages of 200/500.

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GET } from "./route";
 import { msfApiFetch } from "@/lib/msf-api";
+import { clearCache } from "@/lib/planner-cache";
 vi.mock("@/lib/auth", () => ({ getValidAccessTokenWithRefresh: vi.fn(async () => null) }));
 
 vi.mock("@/lib/msf-api", () => ({
@@ -22,6 +23,7 @@ global.fetch = vi.fn();
 describe("Tower API Route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearCache();
     process.env.SCOPELY_CLIENT_ID = "test-id";
     process.env.SCOPELY_CLIENT_SECRET = "test-secret";
     process.env.MSF_API_KEY = "test-api-key";
@@ -61,7 +63,7 @@ describe("Tower API Route", () => {
       .mockResolvedValueOnce({
         data: [{ id: "survivaltower_1", name: "Alpha Tower" }],
       }) // towers list
-      .mockResolvedValueOnce({ data: { id: "survivaltower_1", name: "Alpha Tower", rays: [["A1"]] } }); // live layout shape
+      .mockResolvedValueOnce({ data: { id: "survivaltower_1", name: "The High Tower", rays: [["A1"]] } }); // live layout shape
 
     const response = await GET(new Request("http://localhost/api/tower/events"));
     const data = await response.json();
@@ -91,11 +93,34 @@ describe("Tower API Route", () => {
         ],
       })
       .mockResolvedValueOnce({ data: [{ id: "survivaltower_1", name: "T1" }] })
-      .mockResolvedValueOnce({ data: { id: "survivaltower_1", rays: [] } });
+      .mockResolvedValueOnce({ data: { id: "survivaltower_1", name: "The High Tower", rays: [["A1"]] } });
 
     const response = await GET(new Request("http://localhost/api/tower/events"));
     const data = await response.json();
 
     expect(data.tower.currentWeek).toBe(2);
   });
+  it("resolves a new character tower by live name, not the older mighty family", async () => {
+    const now = Date.now();
+    (msfApiFetch as any)
+      .mockResolvedValueOnce({ data: [{ id: "cyclops-event", name: "MIGHTY TOWER: CYCLOPS", type: "pickYourPoison", startTime: new Date(now - 1000).toISOString(), endTime: new Date(now + 86400000).toISOString() }] })
+      .mockResolvedValueOnce({ data: [{ id: "survivaltower_mighty_01" }, { id: "survivaltower_cyclops" }] })
+      .mockResolvedValueOnce({ data: { name: "MIGHTY TOWER", rays: [["OLD"]] } })
+      .mockResolvedValueOnce({ data: { name: "MIGHTY TOWER: CYCLOPS", rays: [["A1", "A2"]] } });
+    const response = await GET(new Request("http://localhost/api/tower/events"));
+    expect(response.status).toBe(200);
+    expect((await response.json()).tower).toMatchObject({ id: "survivaltower_cyclops", totalRooms: 2 });
+  });
+
+  it("reports unavailable rather than substituting a wrong tower when matching fails", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    (msfApiFetch as any)
+      .mockResolvedValueOnce({ data: [{ id: "new", name: "NEW TOWER", type: "pickYourPoison", startTime: now - 100, endTime: now + 100 }] })
+      .mockResolvedValueOnce({ data: [{ id: "survivaltower_01" }] })
+      .mockResolvedValueOnce({ data: { name: "OLD TOWER", rays: [["A1"]] } });
+    const response = await GET(new Request("http://localhost/api/tower/events"));
+    expect(response.status).toBe(500);
+    expect((await response.json()).active).toBeUndefined();
+  });
+
 });
