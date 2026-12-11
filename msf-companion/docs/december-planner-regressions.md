@@ -72,3 +72,24 @@ flows when the refreshed session is available. No claim of universal product hea
 external analysis feeds still have outages, and unrelated commerce/email mutations
 are excluded. Customer-specific duplicate inventory rows are covered by production
 error evidence and regression fixtures, not access to that customer's credentials.
+
+## Production release evidence
+
+Deployed source: `df73d93`, ACR run `cf42` succeeded. Actual Node 24.21.0 Alpine
+image built with `npm ci`, Prisma generation and `npm run build` successfully.
+`azd deploy web --no-prompt` completed in 4m09s.
+
+- Revision `ca-web-47le33tuyu2mg--azd-1796955699`: Healthy, Running, active, 100% traffic.
+- Image `cr47le33tuyu2mg.azurecr.io/msf-companion/web-msf-companion-prod:azd-deploy-1796955476`.
+- https://themsftoolkit.com and direct Azure web endpoint verified.
+- 19 post-release public-page/API access-control checks passed, including the
+  development token-capture endpoint remaining 404 in production.
+- Production Tower events and rooms return the correct Cyclops tower and 20 rooms.
+- Environment configuration unchanged; ACR and Key Vault secret references retain
+  system identity. Legacy Function remains Stopped. No migrations/provisioning.
+- Additional finding: `/api/tower/meta-teams` still returns 500 from the upstream
+  team-order outage. Team Builder's empty-success path also needs recovery work;
+  tracked separately on GitHub. This is not claimed fixed by the DD recovery.
+- Signed-in production/browser and Tower solver checks remain pending renewed
+  owner credentials. The earlier local live API checks passed; expired-session
+  redirects and failed refresh are not counted as functional passes.
