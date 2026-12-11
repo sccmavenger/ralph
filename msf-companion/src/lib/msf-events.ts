@@ -7,7 +7,9 @@ export async function fetchAllEvents<T extends { id: string }>(
 ): Promise<T[]> {
   const events: T[] = [];
   const seen = new Set<string>();
-  const perPage = 50;
+  // Player events contain objectives/progress and can exceed upstream size
+  // limits on pages that are safe for public event metadata.
+  const perPage = scope === "player" ? 10 : 50;
   let total: number | undefined;
   for (let page = 1; page <= 200; page++) {
     const response = await msfApiFetch<{

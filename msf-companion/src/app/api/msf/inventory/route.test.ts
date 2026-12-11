@@ -174,6 +174,25 @@ describe("GET /api/msf/inventory", () => {
     expect(fetchMsf).toHaveBeenCalledTimes(2);
   });
 
+  it("deduplicates inventory rows while counting raw rows for pagination", async () => {
+    fetchMsf.mockResolvedValueOnce({ data: pageOfItems(50), meta: { perTotal: 52 } })
+      .mockResolvedValueOnce({ data: [{ item: "gear-0", quantity: 0 }, { item: "new", quantity: 3 }], meta: { perTotal: 52 } });
+    const response = await GET();
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data).toHaveLength(51);
+    expect(data.find((item: { id: string }) => item.id === "gear-0").quantity).toBe(0);
+  });
+
+  it("keeps other inventory usable and reports conflicting duplicate balances as unknown", async () => {
+    fetchMsf.mockResolvedValue({ data: [{ item: "a", quantity: 10 }, { item: "a", quantity: 12 }, { item: "a", quantity: 10 }, { item: "b", quantity: 2 }], meta: { perTotal: 4 } });
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual([
+      { id: "a", quantity: null, category: "Other" }, { id: "b", quantity: 2, category: "Other" },
+    ]);
+  });
+
   it("rejects a changing total rather than claiming a consistent snapshot", async () => {
     fetchMsf.mockResolvedValueOnce({ data: pageOfItems(50), meta: { perTotal: 51 } }).mockResolvedValueOnce({ data: pageOfItems(2, 50), meta: { perTotal: 52 } });
     const response = await GET();

@@ -79,6 +79,17 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Match Tower events to live definition names. New character towers such as
   `survivaltower_cyclops` do not follow the old `mighty` family naming convention;
   never substitute an arbitrary layout when an active event cannot be matched.
+- Inventory `meta.perTotal` counts response rows, not unique item IDs. Duplicate
+  IDs exist in production: deduplicate agreeing balances without summing, mark
+  conflicting balances unknown, and reject repeated whole pages separately.
+- Player event lists can still include a legendary whose reward character is
+  already seven stars. Exclude those maxed unlock goals using the current roster;
+  do not infer completion of campaigns with other rewards from character stars.
+- Team-order analysis may return an empty object or HTTP 500. DD can recover
+  usage from War `total` and Crucible `defends`; label only available source modes
+  and never treat appearances as wins. Do not cache a complete outage as success.
+- `npm run test:web` runs database-independent web regressions. Vitest excludes
+  `.next/**` so a previous standalone build cannot introduce dependency tests.
 
 - Planner, farming, and Tower roster consumers share `fetchFullRoster` from
   `msf-roster.ts`: sequential pages of 25, with completeness and duplicate-page

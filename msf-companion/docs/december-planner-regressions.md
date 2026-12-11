@@ -1,28 +1,74 @@
-# December planner regression investigation
+# December planner reliability repairs
 
-Status: in progress; not ready to deploy. Owner authorized repairs, production release, and broader regression testing. Account-specific verification awaits a fresh local login capture. No credentials or player payloads belong in this document.
+Status: validated for web deployment; release verification pending.
+Owner authorized the four repairs, production release, and broader testing.
 
-## Confirmed live observations
+## Root causes and repairs
 
-- The game event catalog contains 129 events. Planner fetched only 50 and Tower only 100. Permanent unlock events occupy the beginning of the catalog.
-- The live definition for MIGHTY TOWER: CYCLOPS is `survivaltower_cyclops`. The old family heuristic selects definitions containing `mighty` and excludes this exact definition.
-- The combined public team-order analysis endpoint returns HTTP 200 with an empty object. Individual raids, arena, and war team-order requests return HTTP 500, including an arena request without pagination. War offense analysis is separately available. This does not establish the behavior of authenticated player requests.
-- Planner normalization does not consult player completion. Permanent unlock events have end dates years in the future, so an expiry filter alone cannot remove completed events.
-- Inventory uses strict entry and pagination validation; its specific live failure remains to be reproduced with fresh player credentials.
+- **Inventory:** production logs repeatedly report `Inventory page repeated an item`.
+  All 1,242 rows loaded on the owner's account, explaining why an owner-only smoke
+  test missed the customer failure. Duplicate IDs no longer reject the whole
+  inventory. Identical balances collapse without summing; conflicting balances
+  become unknown. Pagination counts raw rows and still rejects repeated pages,
+  changing totals and incomplete responses. UI explains unavailable balances.
+- **Events and priorities:** the global catalog contains 129 events; planner read
+  only 50 and Tower only 100. Complete pagination restores current events. Planner
+  intersects public definitions with the player's full event catalog (10-row pages)
+  and excludes known legendary unlock goals whose reward character is already seven
+  stars. The player feed itself still lists maxed Iron Man. Account eligibility and
+  roster filtering never enter the global cache. General campaign completion is not
+  inferred from character stars because campaigns can award other rewards.
+- **Tower:** the current Cyclops definition is `survivaltower_cyclops`, which the old
+  `mighty` family heuristic excluded. Exact live-name matching returns its 20 rooms;
+  unmatched events produce an error instead of silently using the wrong layout.
+- **DD cross-mode:** live combined teamOrder returns an empty object; individual
+  mode endpoints return 500 with application and player credentials. Recover working
+  sources independently, including usage counts from War offense and Crucible
+  defense. Display the actual available modes; never represent usage as wins.
 
-## Current changes and evidence
+## Validation
 
-- Shared event pagination reads every page and rejects malformed, repeated, and incomplete catalogs.
-- Planner uses complete event pagination and accepts numeric-string timestamps.
-- Tower matches live definition names rather than guessing families or substituting arbitrary layouts. Unmatched active towers return an error rather than a false empty state.
-- Live local `/api/tower/events` now returns HTTP 200, active true, `survivaltower_cyclops`, 20 rooms.
-- Isolated Node 24.21.0 Vitest run: 24 tests passed across `msf-events.test.ts`, `planner-events.test.ts`, and Tower events `route.test.ts`. The isolated copy has no live environment files or player credentials. Initial harness execution lacked the Vitest alias configuration; copying the repository configuration resolved test discovery.
+Node 24.21.0, isolated source copy without live env files or captured credentials:
 
-## Remaining release gates
+- `npm run test:web`: 726 tests across 92 files passed. Includes new duplicate-row,
+  conflicting-balance, event pagination, account isolation, maxed unlock, new Tower
+  name and analysis-outage regression tests.
+- `next build --webpack`: passed, including TypeScript and static generation.
+  The initial Windows Turbopack build rejects the external node_modules junction;
+  ACR's Linux build has no junction and remains the deployment build gate.
+- Changed-source ESLint and `git diff --check`: passed.
+- Isolated production-build Playwright: 56 passed across dashboard, inventory,
+  investment planner, DD, and mobile navigation. The new inventory warning required
+  updating its exact-text assertion. Browser fixture uses a synthetic session,
+  blocks external calls and has no real commander ID or reachable database.
+- Test discovery now excludes `.next/**`; otherwise a prior standalone build adds
+  third-party dependency tests. `npm run test:web` excludes Functions and the
+  database-writing wallet test. Executive DB suites retain their dedicated harness.
+- New `web-regression.yml` checks unit/API regressions and a production build on
+  pull requests with dummy environment values and no production credentials.
 
-1. Reproduce inventory and DD cross-mode with the owner's fresh session; fix verified contract and recovery failures.
-2. Inspect live player progress and prevent completed events from affecting investment priorities without sharing private progress through the global cache.
-3. Test authenticated inventory, planner, all DD goals, and Tower selection/readiness/solving against real responses, including refresh/retry and mobile navigation.
-4. Run isolated web regression tests, production build, and browser checks. Keep database-writing wallet and Executive integration tests isolated.
-5. Validate and deploy only `azd deploy web`; verify production health and the reported flows. No infrastructure provisioning, migrations, purchases, or outgoing messages are part of this repair.
-6. Run the requested post-release battery and record additional findings separately from verified passes.
+Live read-only owner checks before session expiry:
+
+- Inventory: HTTP 200, 1,242 item types.
+- Planner events/priorities/gaps: HTTP 200; maxed legendary goals absent, recent
+  Grootmas and Doom events restored.
+- DD VII A3 cross-mode: HTTP 200, five-character team, evidence from War and Crucible.
+- Cyclops Tower: active, 20 rooms; authenticated readiness returns all 20 rooms.
+- A later signed-in browser attempt encountered an expired session; refresh returned
+  invalid_grant. A new login capture was requested. That attempt is not a pass.
+
+Azure validation: approved existing production environment, system ACR and Key Vault
+identities, resource-scoped roles, policies, web package and Bicep compilation checked.
+Existing Cosmos secret-output lint warning is unchanged; no infrastructure applied.
+
+## Release and remaining checks
+
+Deploy only `azd deploy web --no-prompt`. Rollback revision before release:
+`ca-web-47le33tuyu2mg--azd-1796705067`. No migrations, infrastructure changes, purchases,
+campaign sends or legacy Function deployment.
+
+Verify revision/traffic, then execute production smoke checks and signed-in browser
+flows when the refreshed session is available. No claim of universal product health:
+external analysis feeds still have outages, and unrelated commerce/email mutations
+are excluded. Customer-specific duplicate inventory rows are covered by production
+error evidence and regression fixtures, not access to that customer's credentials.
