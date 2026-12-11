@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("@/lib/msf-api", () => ({
   msfApiFetch: vi.fn(),
 }));
+vi.mock("@/lib/msf-roster", () => ({ fetchFullRoster: vi.fn(async () => []) }));
 
 vi.mock("@/lib/planner-cache", () => ({
   getCached: vi.fn(() => null),
@@ -135,7 +136,7 @@ describe("fetchNormalizedEvents", () => {
   it("normalizes episodic events with encounters, prerequisites, and a derived aggregate", async () => {
     const future = Math.floor(Date.now() / 1000) + 86400;
     mockFetch.mockImplementation(({ path }: { path: string }) => {
-      if (path.startsWith("/game/v1/events")) {
+      if ((path.startsWith("/game/v1/events") || path.startsWith("/player/v1/events"))) {
         return Promise.resolve({
           data: [
             {
@@ -174,7 +175,7 @@ describe("fetchNormalizedEvents", () => {
   it("filters out expired events", async () => {
     const past = Math.floor(Date.now() / 1000) - 86400;
     mockFetch.mockImplementation(({ path }: { path: string }) => {
-      if (path.startsWith("/game/v1/events")) {
+      if ((path.startsWith("/game/v1/events") || path.startsWith("/player/v1/events"))) {
         return Promise.resolve({
           data: [{ id: "OLD", name: "Old", type: "episodic", endTime: past }],
         });
@@ -189,7 +190,7 @@ describe("fetchNormalizedEvents", () => {
   it("normalizes a blitz event from its single requirements block", async () => {
     const future = Math.floor(Date.now() / 1000) + 86400;
     mockFetch.mockImplementation(({ path }: { path: string }) => {
-      if (path.startsWith("/game/v1/events")) {
+      if ((path.startsWith("/game/v1/events") || path.startsWith("/player/v1/events"))) {
         return Promise.resolve({
           data: [
             {

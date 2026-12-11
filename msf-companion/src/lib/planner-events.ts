@@ -1,5 +1,7 @@
 import { msfApiFetch } from "@/lib/msf-api";
 import { getCached, setCache } from "@/lib/planner-cache";
+import { fetchAllEvents, eventTimeMs } from "@/lib/msf-events";
+import { fetchFullRoster } from "@/lib/msf-roster";
 
 interface RawEvent {
   id: string;
@@ -107,6 +109,41 @@ export interface NormalizedEvent {
   encounters: NormalizedEncounter[];
   /** Distinct campaigns that must be completed before this event unlocks. */
   prerequisites: PrerequisiteRef[];
+  /** Single-character legendary unlock goal, not general campaign completion. */
+  unlockCharacterId?: string;
+}
+
+const LEGENDARY_REWARDS: Record<string, string> = {
+  IRONMAN_EVENT: "IronMan", DOCTOROCTOPUS_EVENT: "DoctorOctopus",
+  NICKFURY_EVENT: "NickFury", MAGNETO_EVENT: "Magneto", STARLORD_EVENT: "StarLord",
+  JEANGREY_EVENT: "Phoenix", SHURI_EVENT: "Shuri", INVISIBLEWOMAN_EVENT: "InvisibleWoman",
+  JUBILEE_EVENT: "Jubilee", BLACKBOLT_EVENT: "BlackBolt", OMEGARED_EVENT: "OmegaRed",
+  EBONYMAW_EVENT: "EbonyMaw", ADAMWARLOCK_EVENT: "AdamWarlock",
+};
+
+export function selectPlayerEvents(
+  events: NormalizedEvent[], playerEventIds: Set<string>,
+  roster: Array<{ id: string; activeYellow?: number }>,
+): NormalizedEvent[] {
+  const maxed = new Set(roster.filter(c => (c.activeYellow ?? 0) >= 7).map(c => c.id));
+  return events.filter(event => playerEventIds.has(event.id) &&
+    eventTimeMs(event.endTime) > Date.now() &&
+    !(event.unlockCharacterId && maxed.has(event.unlockCharacterId)))
+    .sort((a, b) => eventTimeMs(b.startTime) - eventTimeMs(a.startTime));
+}
+
+export async function fetchNormalizedEvents(
+  accessToken: string, forceRefresh = false,
+  roster?: Array<{ id: string; activeYellow?: number }>,
+): Promise<NormalizedEvent[]> {
+  const [events, playerEvents, playerRoster] = await Promise.all([
+    fetchPublicNormalizedEvents(accessToken, forceRefresh),
+    fetchAllEvents<{ id: string }>(accessToken, "player"),
+    roster ?? fetchFullRoster<{ id: string; activeYellow?: number }>(accessToken),
+  ]);
+  // Only public definitions are cached. Account eligibility and maxed unlock
+  // goals are evaluated afresh and never written into the shared cache.
+  return selectPlayerEvents(events, new Set(playerEvents.map(e => e.id)), playerRoster);
 }
 
 function traitId(t: string | { id: string }): string {
@@ -115,8 +152,7 @@ function traitId(t: string | { id: string }): string {
 
 function toISOString(t: number | string | undefined): string {
   if (!t) return "";
-  if (typeof t === "number") return new Date(t * 1000).toISOString();
-  return t;
+  return new Date(eventTimeMs(t)).toISOString();
 }
 
 function filterFromCharacterFilter(f: CharacterFilter): EncounterFilter {
@@ -275,7 +311,7 @@ export function extractEpisodicPrerequisites(wrapper: EpisodicDetailWrapper): Pr
   return refs;
 }
 
-export async function fetchNormalizedEvents(
+async function fetchPublicNormalizedEvents(
   accessToken: string,
   forceRefresh = false,
 ): Promise<NormalizedEvent[]> {
@@ -286,15 +322,12 @@ export async function fetchNormalizedEvents(
     if (cached) return cached;
   }
 
-  const raw = await msfApiFetch<{ data?: RawEvent[] }>({
-    path: "/game/v1/events?perPage=50&eventInfo=full",
-    accessToken,
-  });
+  const raw = await fetchAllEvents<RawEvent>(accessToken);
 
   const nowEpoch = Math.floor(Date.now() / 1000);
-  const events = (raw.data ?? []).filter((e) => {
+  const events = raw.filter((e) => {
     if (!e.endTime || e.type === "info") return false;
-    const endEpoch = typeof e.endTime === "number" ? e.endTime : new Date(String(e.endTime)).getTime() / 1000;
+    const endEpoch = eventTimeMs(e.endTime) / 1000;
     return endEpoch > nowEpoch;
   });
 
@@ -342,6 +375,8 @@ export async function fetchNormalizedEvents(
       requirements: aggregateRequirements(encounters),
       encounters,
       prerequisites,
+      unlockCharacterId: event.episodic?.type === "unlockEvent"
+        ? LEGENDARY_REWARDS[event.episodic.id ?? ""] : undefined,
     });
   }
 

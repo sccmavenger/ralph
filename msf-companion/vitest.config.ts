@@ -8,12 +8,8 @@ export default defineConfig({
     },
   },
   test: {
-    exclude: ["e2e/**", "node_modules/**", "functions/node_modules/**", "tests/executive/**"],
+    exclude: ["e2e/**", "node_modules/**", ".next/**", "functions/node_modules/**", "tests/executive/**"],
     pool: "forks",
-    poolOptions: {
-      forks: {
-        maxForks: 4,
-      },
-    },
+    maxWorkers: 4,
   },
 });

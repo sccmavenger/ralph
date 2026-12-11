@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import { getValidAccessTokenWithRefresh, refreshAccessToken } from "@/lib/auth";
-import { msfApiFetch } from "@/lib/msf-api";
-import {
-  fetchNormalizedEvents,
+import { getValidAccessTokenWithRefresh } from "@/lib/auth";
+import { fetchPlannerInputs } from "@/lib/planner-inputs";
+import type {
   NormalizedRequirements,
   NormalizedEncounter,
   EncounterFilter,
@@ -96,16 +95,10 @@ export async function GET(request: Request) {
 
   try {
     // Fetch roster (always fresh) and events (cached unless refresh) in parallel
-    const [rosterRaw, events] = await Promise.all([
-      msfApiFetch<{ data?: RawRosterChar[] }>({
-        path: "/player/v1/roster?charInfo=full&traitFormat=id",
-        accessToken: token,
-      }),
-      fetchNormalizedEvents(token, forceRefresh),
-    ]);
+    const [rosterRaw, events] = await fetchPlannerInputs<RawRosterChar>(token, forceRefresh);
 
     // Build roster lookup
-    const rosterChars = (rosterRaw.data ?? []).map((c) => ({
+    const rosterChars = rosterRaw.map((c) => ({
       id: c.id,
       name: c.info?.name ?? c.id,
       portrait: c.info?.portrait ?? "",
@@ -238,15 +231,12 @@ export async function GET(request: Request) {
 
     console.error("Planner gaps fetch failed:", err);
 
-    // MSF API rejected our token — try refreshing once
-    if (message.includes("401")) {
-      const freshToken = await refreshAccessToken();
-      if (!freshToken) {
-        return NextResponse.json(
-          { error: "Session expired. Please log in again.", code: "TOKEN_EXPIRED", retryable: false },
-          { status: 401 },
-        );
-      }
+    // fetchPlannerInputs already attempted one refresh and replay.
+    if (/MSF API error (401|403)\b/.test(message)) {
+      return NextResponse.json(
+        { error: "Session expired. Please log in again.", code: "TOKEN_EXPIRED", retryable: false },
+        { status: 401 },
+      );
     }
 
     return NextResponse.json(

@@ -342,7 +342,7 @@ export async function fetchNode(
   }
 
   const raw = await msfApiFetch<RawNodeDetailResponse>({
-    path: `/game/v1/dds/${encodeURIComponent(ddId)}/${encodeURIComponent(roomId)}?lang=en&nodeInfo=full&nodeReqs=full&nodeCombat=full&charInfo=full`,
+    path: `/game/v1/dds/${encodeURIComponent(ddId)}/${encodeURIComponent(roomId)}?lang=en&nodeInfo=full&nodeReqs=full`,
     accessToken,
   });
 
@@ -361,13 +361,35 @@ export async function fetchNode(
     );
   }
 
+  // The DD room endpoint rejects nodeCombat=full (422 PROHIBITED_VALUE).
+  // Resolve its combatId through the dedicated endpoint instead. Do not cache
+  // the room until both requests succeed, so a retry can recover enemy data.
+  let combat = data.combat;
+  if (!combat && data.combatId) {
+    const combatResponse = await msfApiFetch<{
+      data?: EnemyCombat;
+      meta?: RawNodeDetailResponse["meta"];
+    }>({
+      path: `/game/v1/nodeCombats/${encodeURIComponent(data.combatId)}?lang=en&charInfo=full&difficulty=0`,
+      accessToken,
+    });
+    if (checkHashInvalidation(combatResponse.meta)) invalidateDDCache();
+    combat = combatResponse.data;
+    if (!combat || (!combat.left && !combat.right)) {
+      throw new DDServiceError(
+        502,
+        `Node '${roomId}' enemy data is temporarily unavailable from the game API`,
+      );
+    }
+  }
+
   const node: DDNode = {
     roomId,
     name: data.name,
     isBoss: data.isBoss,
     sectionName: data.sectionName,
     requirements: normalizeRequirements(data.requirements),
-    combat: data.combat,
+    combat,
     combatId: data.combatId,
     roomNW: data.roomNW,
     roomNE: data.roomNE,

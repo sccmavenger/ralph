@@ -109,7 +109,7 @@ export default function InventoryView() {
         <div><strong>{categoryCount === null ? "—" : categoryCount}</strong><span>resource categories</span></div>
       </div>
       <div className={styles.freshness}><span className={error ? styles.staleDot : styles.dot} /><span>{loading ? "Checking your inventory…" : loadedAt ? (error ? "Last loaded" : "Loaded") + " at " + loadedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Not loaded yet"}</span><span>Game-reported</span></div>
-      {unknownCount > 0 && <p className={styles.snapshotNote}>{unknownCount} {unknownCount === 1 ? "balance not reported" : "balances not reported"}. Stock count is incomplete.</p>}
+      {unknownCount > 0 && <p className={styles.snapshotNote}>{unknownCount} {unknownCount === 1 ? "balance unavailable" : "balances unavailable"} because game data is missing or inconsistent. Stock count is incomplete.</p>}
     </section>
 
     <nav className={styles.actions} aria-label="Resource planning tools">
