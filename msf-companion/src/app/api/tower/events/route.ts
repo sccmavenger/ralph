@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { msfApiFetch } from "@/lib/msf-api";
 import { getValidAccessTokenWithRefresh } from "@/lib/auth";
+import { fetchAllEvents, eventTimeMs } from "@/lib/msf-events";
+import { getCached, setCache } from "@/lib/planner-cache";
 
 const HYDRA_TOKEN_URL = "https://hydra-public.prod.m3.scopelypv.com/oauth2/token";
 const MSF_API_KEY = process.env.MSF_API_KEY || "";
@@ -73,11 +75,7 @@ export async function GET(request: Request) {
     const accessToken = await getMsfBearerToken();
 
     // 1. Fetch active events
-    const eventsData = await msfApiFetch<{ data: TowerEvent[] }>({
-      path: "/game/v1/events",
-      accessToken,
-      params: { eventInfo: "full", perPage: "100" },
-    });
+    const eventsData = { data: await fetchAllEvents<TowerEvent>(accessToken) };
 
     const now = new Date().toISOString();
     const nowUnix = Math.floor(Date.now() / 1000);
@@ -105,8 +103,8 @@ export async function GET(request: Request) {
       (e) =>
         e.type === "pickYourPoison" &&
         ((e.name || "").toLowerCase().includes("tower") || (e.id || "").toLowerCase().includes("tower")) &&
-        Number(e.startTime) <= nowUnix &&
-        Number(e.endTime) >= nowUnix
+        eventTimeMs(e.startTime) <= Date.now() &&
+        eventTimeMs(e.endTime) > Date.now()
     );
 
     if (towerEvents.length === 0) {
@@ -120,69 +118,34 @@ export async function GET(request: Request) {
     });
     const allTowers = towersData.data || [];
 
-    // Pair each event to a tower definition by matching the tower-def's `name`
-    // (fetched from each tower's layout) against the event's `name`. The list endpoint
-    // doesn't include names, so we pre-fetch layouts for candidate towers per family.
-    function familyKeyword(name: string): string {
-      const n = (name || "").toLowerCase();
-      if (n.includes("mighty")) return "mighty";
-      if (n.includes("war")) return "war";
-      if (n.includes("accursed")) return "accursed";
-      if (n.includes("fantastic")) return "fantastic4mcu";
-      if (n.includes("magneto")) return "magnetopf";
-      // Fear Tower: Symbiotes events map to the `survivaltower_arena_*` defs.
-      if (n.includes("symbiote") || n.includes("fear") || n.includes("arena")) return "arena";
-      return "default";
-    }
-    // Collect candidate tower IDs per family.
-    const candidateIds = new Set<string>();
-    for (const ev of towerEvents) {
-      const family = familyKeyword(ev.name || "");
-      const matching =
-        family === "default"
-          ? allTowers.filter((t) => /^survivaltower_\d+$/.test(t.id))
-          : allTowers.filter((t) => t.id.toLowerCase().includes(family));
-      for (const t of matching) candidateIds.add(t.id);
-    }
-    // Cache layouts so we only fetch each tower-def once across this whole request.
-    type Layout = { id?: string; name?: string; rays?: string[][] };
+    // Match live definition names, including newly introduced character towers.
+    // Never substitute an unrelated family merely because its name is similar.
+    type Layout = { id?: string; name?: string; rays?: string[][]; startingRoomId?: string };
     const layoutById = new Map<string, Layout>();
-    await Promise.all(
-      [...candidateIds].map(async (tid) => {
+    for (const tower of allTowers) {
+      const key = "tower:layout:" + tower.id;
+      let layout = getCached<Layout>(key);
+      if (!layout) {
         try {
-          const r = await msfApiFetch<{ data?: Layout }>({
-            path: `/game/v1/survivalTowers/${tid}`,
-            accessToken,
+          const response = await msfApiFetch<{ data?: Layout }>({
+            path: "/game/v1/survivalTowers/" + tower.id, accessToken,
           });
-          layoutById.set(tid, r.data || {});
+          layout = response.data ?? null;
         } catch {
-          layoutById.set(tid, {});
+          // An unavailable retired definition must not hide a valid active tower.
+          continue;
         }
-      })
-    );
-    const eventToTowerId = new Map<string, string>();
-    for (const ev of towerEvents) {
-      const family = familyKeyword(ev.name || "");
-      const matching =
-        family === "default"
-          ? allTowers.filter((t) => /^survivaltower_\d+$/.test(t.id))
-          : allTowers.filter((t) => t.id.toLowerCase().includes(family));
-      const evName = (ev.name || "").trim().toUpperCase();
-      const evIsOmega = /\bomega\b/i.test(ev.name || "");
-      // 1) Exact name match against the tower-def's `name`.
-      let best = matching.find(
-        (t) => (layoutById.get(t.id)?.name || "").trim().toUpperCase() === evName
-      );
-      // 2) Fall back to OMEGA-flag parity between event name and tower-def name.
-      if (!best) {
-        best = matching.find((t) => {
-          const tName = layoutById.get(t.id)?.name || "";
-          return /\bomega\b/i.test(tName) === evIsOmega;
-        });
+        if (!layout || !Array.isArray(layout.rays)) continue;
+        setCache(key, layout);
       }
-      // 3) Last resort: any candidate.
-      if (!best) best = matching[0];
-      if (best) eventToTowerId.set(ev.id, best.id);
+      layoutById.set(tower.id, layout);
+    }
+    const eventToTowerId = new Map<string, string>();
+    for (const event of towerEvents) {
+      const matches = allTowers.filter(tower =>
+        layoutById.get(tower.id)?.name?.trim().toUpperCase() === event.name.trim().toUpperCase());
+      if (matches.length !== 1) throw new Error("Active tower could not be matched to a unique layout");
+      eventToTowerId.set(event.id, matches[0].id);
     }
 
     // Debug: dump pairing decisions before fetching layouts
@@ -253,7 +216,7 @@ export async function GET(request: Request) {
           cardArt: towerEvent.cardArt,
           popupArt: towerEvent.popupArt,
           popupDetails: towerEvent.popupDetails,
-          endDate: new Date(Number(towerEvent.endTime) * 1000).toISOString(),
+          endDate: new Date(eventTimeMs(towerEvent.endTime)).toISOString(),
           currentWeek: calculateCurrentWeek(towerEvent.startTime),
           rayCount: rawRays.length,
           totalRooms: rays.reduce((sum, r) => sum + r.rooms.length, 0),

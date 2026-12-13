@@ -10,6 +10,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:web": "vitest run --exclude \"functions/**\" --exclude \"src/lib/wallet.test.ts\"",
     "cleanup": "node scripts/cleanup.js",
     "kb:refresh": "npx tsx scripts/refresh-kb.ts",
     "kb:refresh:full": "npx tsx scripts/refresh-kb.ts --full",

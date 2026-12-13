@@ -102,7 +102,9 @@ function parseItem(entry: unknown): InventoryItem {
 
 async function fetchInventory(token: string): Promise<InventoryItem[]> {
   const items: InventoryItem[] = [];
-  const seen = new Set<string>();
+  const byId = new Map<string, InventoryItem>();
+  const pageSignatures = new Set<string>();
+  let rowCount = 0;
   let total: number | undefined;
 
   // /player/v1/inventory defaults to item IDs, not metadata. Its documented
@@ -135,15 +137,27 @@ async function fetchInventory(token: string): Promise<InventoryItem[]> {
       if (total != null && total !== reportedTotal) throw new Error("Inventory changed while loading");
       total = reportedTotal;
     }
+    const signature = JSON.stringify(raw.data);
+    if (raw.data.length && pageSignatures.has(signature)) throw new Error("Inventory page repeated");
+    pageSignatures.add(signature);
+    rowCount += raw.data.length;
     for (const entry of raw.data) {
       const item = parseItem(entry);
-      if (seen.has(item.id)) throw new Error("Inventory page repeated an item");
-      seen.add(item.id);
-      items.push(item);
+      const existing = byId.get(item.id);
+      if (existing) {
+        // Repeated IDs occur in real inventories. They are balances, not
+        // additive rewards: never sum duplicates or choose an arbitrary value.
+        if (existing.quantity !== item.quantity) existing.quantity = null;
+        existing.name ??= item.name;
+        existing.icon ??= item.icon;
+      } else {
+        byId.set(item.id, item);
+        items.push(item);
+      }
     }
     if (total != null) {
-      if (items.length > total) throw new Error("Invalid inventory total");
-      if (items.length === total) return items;
+      if (rowCount > total) throw new Error("Invalid inventory total");
+      if (rowCount === total) return items;
       if (raw.data.length < PER_PAGE) throw new Error("Incomplete inventory page");
     } else if (raw.data.length < PER_PAGE) {
       return items;

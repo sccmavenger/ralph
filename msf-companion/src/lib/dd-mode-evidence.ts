@@ -2,7 +2,7 @@ import { msfApiFetch } from "@/lib/msf-api";
 import { getCached, setCache } from "@/lib/planner-cache";
 import type { CharacterModeEvidenceMap } from "@/lib/dd-recommendation";
 
-const CACHE_KEY = "dd-mode-evidence:v1";
+const CACHE_KEY = "dd-mode-evidence:v3";
 const CROSS_MODE_SOURCES = [
   "raids",
   "arena",
@@ -35,7 +35,7 @@ export interface CrossModeEvidenceResult {
 }
 
 function validTeams(teams: RawTeamOrder[] | undefined): RawTeamOrder[] {
-  return (teams ?? []).filter(
+  return (Array.isArray(teams) ? teams : []).filter(
     (team) =>
       Array.isArray(team.squad) &&
       team.squad.length === 5 &&
@@ -115,28 +115,49 @@ export async function fetchCrossModeEvidence(
   const modeTeams: Partial<Record<CrossModeSource, RawTeamOrder[]>> = {};
   try {
     const combined = await msfApiFetch<CombinedTeamOrderResponse>({
-      path: "/game/v1/analysis/teamOrder",
-      accessToken,
+      path: "/game/v1/analysis/teamOrder", accessToken,
     });
-    if (!combined.data || typeof combined.data !== "object") {
-      throw new Error("MSF team-order response was invalid");
-    }
-    for (const mode of CROSS_MODE_SOURCES) {
-      modeTeams[mode] = validTeams(combined.data[mode]);
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!/\b472\b|RESPONSE_TOO_LARGE/i.test(message)) throw error;
-    for (const mode of CROSS_MODE_SOURCES) {
-      modeTeams[mode] = await fetchModePages(mode, accessToken);
+    for (const mode of CROSS_MODE_SOURCES) modeTeams[mode] = validTeams(combined.data?.[mode]);
+  } catch {
+    // Empty and failed combined feeds both require independent source recovery.
+  }
+  for (const mode of CROSS_MODE_SOURCES) {
+    if (modeTeams[mode]?.length) continue;
+    try { modeTeams[mode] = await fetchModePages(mode, accessToken); }
+    catch { /* A failed source must not discard the working modes. */ }
+  }
+  // Battle samples also establish usage. Keep their counts separate from win
+  // rates: War total and Crucible defends count appearances, not victories.
+  for (const source of [
+    { mode: "war" as const, path: "/game/v1/analysis/war/offense", count: "total" as const },
+    { mode: "crucible" as const, path: "/game/v1/analysis/crucible/defense", count: "defends" as const },
+  ]) {
+    if (modeTeams[source.mode]?.length) continue;
+    try {
+      const teams: RawTeamOrder[] = [];
+      for (let page = 1; page <= 100; page++) {
+        const response = await msfApiFetch<{ data?: Array<{ squad?: string[]; total?: number; defends?: number }>; meta?: { perTotal?: number } }>({
+          path: source.path + "?page=" + page + "&perPage=100", accessToken,
+        });
+        if (!Array.isArray(response.data)) throw new Error("Invalid usage evidence");
+        teams.push(...response.data.map(row => ({ squad: row.squad, total: row[source.count] })));
+        const total = response.meta?.perTotal;
+        if (total != null ? teams.length === total : response.data.length < 100) {
+          modeTeams[source.mode] = validTeams(teams);
+          break;
+        }
+        if (response.data.length < 100 || (total != null && teams.length > total)) throw new Error("Incomplete usage evidence");
+      }
+    } catch {
+      console.warn(`DD usage evidence unavailable for ${source.mode}; preserving other modes`);
     }
   }
-
+  const sourceModes = CROSS_MODE_SOURCES.filter(mode => (modeTeams[mode]?.length ?? 0) > 0);
   const result: CrossModeEvidenceResult = {
     byCharacter: buildCharacterModeEvidence(modeTeams),
-    generatedAt: new Date().toISOString(),
-    sourceModes: [...CROSS_MODE_SOURCES],
+    generatedAt: new Date().toISOString(), sourceModes: [...sourceModes],
   };
+  if (!Object.keys(result.byCharacter).length) throw new Error("Cross-mode usage sources unavailable");
   setCache(CACHE_KEY, result);
   return result;
 }
