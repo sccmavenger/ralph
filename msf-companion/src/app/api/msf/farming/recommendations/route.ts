@@ -1,3 +1,4 @@
+import { fetchFullRoster } from "@/lib/msf-roster";
 import { NextResponse } from "next/server";
 import { getValidAccessTokenWithRefresh, refreshAccessToken } from "@/lib/auth";
 import { msfApiFetch } from "@/lib/msf-api";
@@ -8,7 +9,7 @@ import { fetchCampaignNodes, type CampaignNode } from "@/lib/farming-service";
 
 export const dynamic = "force-dynamic";
 
-const PER_PAGE = 200;
+
 
 interface RawRosterChar {
   id: string;
@@ -60,30 +61,6 @@ function traitId(t: string | { id: string }): string {
   return typeof t === "string" ? t : t.id;
 }
 
-async function fetchFullRoster(token: string): Promise<RawRosterChar[]> {
-  const page1 = await msfApiFetch<{ data?: RawRosterChar[]; meta?: { perTotal?: number } }>({
-    path: `/player/v1/roster?charInfo=full&traitFormat=id&page=1&perPage=${PER_PAGE}`,
-    accessToken: token,
-  });
-
-  const allRaw: RawRosterChar[] = [...(page1.data ?? [])];
-  const total = page1.meta?.perTotal ?? allRaw.length;
-
-  if (total > PER_PAGE) {
-    const pageCount = Math.ceil(total / PER_PAGE);
-    const extra = await Promise.all(
-      Array.from({ length: pageCount - 1 }, (_, i) =>
-        msfApiFetch<{ data?: RawRosterChar[] }>({
-          path: `/player/v1/roster?charInfo=full&traitFormat=id&page=${i + 2}&perPage=${PER_PAGE}`,
-          accessToken: token,
-        }),
-      ),
-    );
-    for (const p of extra) allRaw.push(...(p.data ?? []));
-  }
-
-  return allRaw;
-}
 
 async function fetchInventoryMap(token: string): Promise<Map<string, number>> {
   const raw = await msfApiFetch<{ data?: RawInventoryEntry[] }>({
@@ -243,7 +220,7 @@ export async function GET(request: Request) {
   try {
     // Fetch all data in parallel: roster, events, inventory, campaign nodes
     const [rosterRaw, events, inventoryMap, campaignNodes] = await Promise.all([
-      fetchFullRoster(token),
+      fetchFullRoster<RawRosterChar>(token),
       fetchNormalizedEvents(token, forceRefresh),
       fetchInventoryMap(token),
       fetchCampaignNodes(token, forceRefresh),

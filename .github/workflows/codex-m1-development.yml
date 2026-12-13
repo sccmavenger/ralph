@@ -1,6 +1,12 @@
 name: Codex M1 Development Agent
 on:
   workflow_dispatch:
+    inputs:
+      cycle:
+        description: 'Bounded autonomous development cycle (1-4)'
+        required: false
+        default: '1'
+        type: string
   schedule:
     - cron: '17 * * * *'
 
@@ -27,22 +33,32 @@ jobs:
           fi
       - uses: actions/checkout@v4
         with:
-          ref: automation/codex-m1-work
+          ref: main
           persist-credentials: false
+      - name: Prepare M1.3 implementation checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp .github/codex/m1-agent.md /tmp/m1-agent.md
+          git fetch --no-tags origin refs/heads/executive/m1.3-bootstrap
+          git checkout --detach FETCH_HEAD
+          mkdir -p .github/codex
+          cp /tmp/m1-agent.md .github/codex/m1-agent.md
       - name: Run Codex on M1
         uses: openai/codex-action@v1
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           permission-profile: ':workspace'
           safety-strategy: drop-sudo
+          allow-bots: true
           prompt-file: .github/codex/m1-agent.md
           working-directory: .
       - name: Save code-only patch
         if: success()
         shell: bash
         run: |
-          git add -N -- . ':!.github/workflows/**' ':!.github/codex/**'
-          git diff --binary -- . ':!.github/workflows/**' ':!.github/codex/**' > /tmp/m1.patch
+          git add -N -- . ':!.github/workflows/**' ':!.github/codex/**' ':!msf-companion/docs/executive-office/charter/**' ':!msf-companion/src/lib/executive/bootstrap-role-v1.json'
+          git diff --binary -- . ':!.github/workflows/**' ':!.github/codex/**' ':!msf-companion/docs/executive-office/charter/**' ':!msf-companion/src/lib/executive/bootstrap-role-v1.json' > /tmp/m1.patch
           cp /tmp/m1.patch m1.patch
       - uses: actions/upload-artifact@v4
         if: success()
@@ -61,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: automation/codex-m1-work
+          ref: executive/m1.3-bootstrap
           persist-credentials: true
       - uses: actions/download-artifact@v4
         with:
@@ -82,4 +98,51 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m "Codex: M1 development checkpoint"
-          git push origin HEAD:automation/codex-m1-work
+          git push origin HEAD:executive/m1.3-bootstrap
+
+  validate:
+    needs: publish
+    if: ${{ needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: executive/m1.3-bootstrap
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: msf-companion/package-lock.json
+      - name: Install dependencies
+        working-directory: msf-companion
+        run: npm ci
+      - name: Run source-free M1.3 unit checks
+        working-directory: msf-companion
+        run: |
+          cat > ralph-executive-vitest.config.mts <<'EOF'
+          import { defineConfig } from "vitest/config";
+          export default defineConfig({ test: { include: ["tests/executive/**/*.test.ts"], exclude: ["node_modules/**"] } });
+          EOF
+          npx vitest run --config ralph-executive-vitest.config.mts tests/executive --exclude="**/*.integration.test.ts"
+      - name: Continue bounded M1.3 development immediately
+        if: success() && github.event_name == 'workflow_dispatch' && fromJSON(inputs.cycle || '1') < 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_CYCLE: ${{ inputs.cycle || '1' }}
+        run: |
+          next=$((CURRENT_CYCLE + 1))
+          gh workflow run codex-m1-development.yml --ref main -f cycle="$next"
+          echo "Triggered M1.3 development cycle $next of 4" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record immediate run result
+        if: always()
+        shell: bash
+        run: |
+          echo "### Ralph M1.3 development checkpoint" >> "$GITHUB_STEP_SUMMARY"
+          echo "Publish: ${{ needs.publish.result }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Validation: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Implementation: https://github.com/sccmavenger/ralph/pull/11" >> "$GITHUB_STEP_SUMMARY"

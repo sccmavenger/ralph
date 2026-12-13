@@ -422,7 +422,7 @@ export async function POST(request: Request) {
           generatedAt: crossModeEvidence?.generatedAt ?? null,
           sourceModes: crossModeEvidence?.sourceModes ?? [],
           meaning:
-            "Appearances measure current usage breadth and popularity, not wins or guaranteed Dark Dimension performance.",
+            `Current usage evidence covers ${crossModeEvidence?.sourceModes.join(", ") || "no available modes"}. Appearances measure usage and popularity, not wins or guaranteed Dark Dimension performance.`,
         },
         alternatives: recommendation.alternatives.map((team) =>
           team.map((m) => ({

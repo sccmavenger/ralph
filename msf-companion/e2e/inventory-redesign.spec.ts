@@ -79,7 +79,7 @@ test("unknown quantity and unnamed items are not presented as zero", async ({ pa
 test("all unreported balances keep summary stock unknown", async ({ page }) => {
   await prepare(page, { data: [{ id: "unknown", name: "Unknown balance", category: "Gear", quantity: null }] });
   await expect(page.getByTestId("inventory-in-stock")).toHaveText("—");
-  await expect(page.getByText("1 balance not reported. Stock count is incomplete.")).toBeVisible();
+  await expect(page.getByText("1 balance unavailable because game data is missing or inconsistent. Stock count is incomplete.")).toBeVisible();
 });
 
 for (const status of [401, 403]) {

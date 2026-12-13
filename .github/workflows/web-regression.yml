@@ -1,0 +1,36 @@
+name: Web regression checks
+
+on:
+  pull_request:
+    paths:
+      - 'msf-companion/**'
+      - '.github/workflows/web-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: msf-companion
+    env:
+      DATABASE_URL: postgresql://test:test@127.0.0.1:59999/test
+      SESSION_SECRET: isolated-ci-session-secret-with-no-live-access
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: msf-companion/.node-version
+          cache: npm
+          cache-dependency-path: msf-companion/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      # Wallet and Executive database integration suites require their own
+      # disposable database harnesses. This job has no production credentials.
+      - run: npm run test:web
+      - run: npm run build

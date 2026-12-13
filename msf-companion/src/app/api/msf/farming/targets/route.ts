@@ -1,6 +1,6 @@
+import { fetchFullRoster } from "@/lib/msf-roster";
 import { NextResponse } from "next/server";
 import { getValidAccessTokenWithRefresh, refreshAccessToken } from "@/lib/auth";
-import { msfApiFetch } from "@/lib/msf-api";
 import { fetchCampaignNodes, CampaignNode } from "@/lib/farming-service";
 import { fetchNormalizedEvents } from "@/lib/planner-events";
 import { calculatePriorities } from "@/lib/investment-priority";
@@ -35,7 +35,7 @@ interface FarmingTarget {
 
 // ── Roster Types ──
 
-const PER_PAGE = 200;
+
 
 interface RawRosterChar {
   id: string;
@@ -57,35 +57,6 @@ function traitId(t: string | { id: string }): string {
 
 // ── Helpers ──
 
-async function fetchFullRoster(
-  token: string,
-): Promise<RawRosterChar[]> {
-  const page1 = await msfApiFetch<{
-    data?: RawRosterChar[];
-    meta?: { perTotal?: number };
-  }>({
-    path: `/player/v1/roster?charInfo=full&traitFormat=id&page=1&perPage=${PER_PAGE}`,
-    accessToken: token,
-  });
-
-  const allRaw: RawRosterChar[] = [...(page1.data ?? [])];
-  const total = page1.meta?.perTotal ?? allRaw.length;
-
-  if (total > PER_PAGE) {
-    const pageCount = Math.ceil(total / PER_PAGE);
-    const extra = await Promise.all(
-      Array.from({ length: pageCount - 1 }, (_, i) =>
-        msfApiFetch<{ data?: RawRosterChar[] }>({
-          path: `/player/v1/roster?charInfo=full&traitFormat=id&page=${i + 2}&perPage=${PER_PAGE}`,
-          accessToken: token,
-        }),
-      ),
-    );
-    for (const p of extra) allRaw.push(...(p.data ?? []));
-  }
-
-  return allRaw;
-}
 
 /**
  * Extract farmable character entries from campaign nodes.
@@ -157,7 +128,7 @@ export async function GET(request: Request) {
     // Fetch campaign nodes, roster, and events in parallel
     const [campaignNodes, rosterRaw, events] = await Promise.all([
       fetchCampaignNodes(token, forceRefresh),
-      fetchFullRoster(token),
+      fetchFullRoster<RawRosterChar>(token),
       fetchNormalizedEvents(token, forceRefresh),
     ]);
 
@@ -292,7 +263,7 @@ export async function GET(request: Request) {
           // Retry with fresh token - simplified retry
           const [campaignNodes, rosterRaw] = await Promise.all([
             fetchCampaignNodes(freshToken, true),
-            fetchFullRoster(freshToken),
+            fetchFullRoster<RawRosterChar>(freshToken),
           ]);
           const farmableMap = buildFarmableMap(campaignNodes);
           const rosterLookup = new Map<string, { yellowStars: number; redStars: number }>();

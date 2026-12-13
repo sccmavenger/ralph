@@ -73,6 +73,37 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## MSF API patterns
 
+- Read all event catalog pages with `fetchAllEvents`; permanent unlock events can
+  fill the first page and hide current events. Global event expiry is not player
+  completion, and player progress must never enter the shared public cache.
+- Match Tower events to live definition names. New character towers such as
+  `survivaltower_cyclops` do not follow the old `mighty` family naming convention;
+  never substitute an arbitrary layout when an active event cannot be matched.
+- Inventory `meta.perTotal` counts response rows, not unique item IDs. Duplicate
+  IDs exist in production: deduplicate agreeing balances without summing, mark
+  conflicting balances unknown, and reject repeated whole pages separately.
+- Player event lists can still include a legendary whose reward character is
+  already seven stars. Exclude those maxed unlock goals using the current roster;
+  do not infer completion of campaigns with other rewards from character stars.
+- Team-order analysis may return an empty object or HTTP 500. DD can recover
+  usage from War `total` and Crucible `defends`; label only available source modes
+  and never treat appearances as wins. Do not cache a complete outage as success.
+- `npm run test:web` runs database-independent web regressions. Vitest excludes
+  `.next/**` so a previous standalone build cannot introduce dependency tests.
+
+- Planner, farming, and Tower roster consumers share `fetchFullRoster` from
+  `msf-roster.ts`: sequential pages of 25, with completeness and duplicate-page
+  checks. Never request an entire detailed roster or pages of 200/500.
+- `fetchPlannerInputs` retries the roster/events operation once after upstream
+  401/403 and a successful token refresh. Refreshing a token without replaying
+  the operation still returns an error to the user.
+- API route modules may export only Next.js-supported route fields. Keep
+  reusable helpers in `src/lib`; a helper export can pass ordinary TypeScript
+  but fail the production build's generated route checks.
+- Browser failure/retry fixtures must switch response state explicitly before
+  clicking Retry; do not assume React Strict Mode's development-only request
+  count when running tests against production builds.
+
 - Always paginate collection endpoints. In particular, omitting `perPage` from
   `/game/v1/characters` asks the MSF API to return the full catalog and will
   eventually trigger its HTTP 472 `RESPONSE_TOO_LARGE` limit as the catalog
@@ -130,6 +161,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
   warning; an initial failure is not a valid empty inventory.
 
 ## Dark Dimension Planner patterns
+
+- DD room requests reject `nodeCombat=full` with HTTP 422 `PROHIBITED_VALUE`.
+  Fetch room metadata/requirements first, then resolve `combatId` through
+  `/game/v1/nodeCombats/{combatId}?lang=en&charInfo=full&difficulty=0`.
+  Cache only after combat succeeds; missing combat must remain retryable.
 
 - Every field inside one MSF `CharacterFilter` is ANDed, including
   `anyCharacters`; the array of filters is ORed. `specificCharacters` is a

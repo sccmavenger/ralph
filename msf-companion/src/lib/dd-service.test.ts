@@ -20,6 +20,45 @@ describe("Dark Dimension service", () => {
     mockMsfApiFetch.mockReset();
   });
 
+  it("loads DD VII Mission 2 combat separately without the prohibited room option", async () => {
+    const room = { name: "Mission 2", combatId: "insanity_070_02_12a92fea", requirements: { minCharacters: 5 } };
+    const combat = { right: { waves: [{ units: [{ id: "SpiderWeaver", level: 100 }] }] } };
+    mockMsfApiFetch.mockImplementation(async ({ path }) => {
+      if (path.includes("nodeCombat=full")) throw new Error("MSF API error 422: PROHIBITED_VALUE nodeCombat");
+      return path.startsWith("/game/v1/nodeCombats/") ? { data: combat } : { data: room };
+    });
+
+    const result = await fetchNode("dd7", "A3", "token");
+    expect(result).toMatchObject({ roomId: "A3", requirements: room.requirements, combat });
+    expect(mockMsfApiFetch).toHaveBeenNthCalledWith(2, {
+      path: "/game/v1/nodeCombats/insanity_070_02_12a92fea?lang=en&charInfo=full&difficulty=0",
+      accessToken: "token",
+    });
+    await fetchNode("dd7", "A3", "token");
+    expect(mockMsfApiFetch).toHaveBeenCalledTimes(2);
+    await fetchNode("dd7", "A3", "token", true);
+    expect(mockMsfApiFetch).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([undefined, {}, { error: "unavailable" }])("rejects missing combat without caching the room: %j", async (data) => {
+    mockMsfApiFetch
+      .mockResolvedValueOnce({ data: { combatId: "combat1" } })
+      .mockResolvedValueOnce({ data });
+    await expect(fetchNode("dd7", "A3", "token")).rejects.toMatchObject({ status: 502 });
+    mockMsfApiFetch
+      .mockResolvedValueOnce({ data: { combatId: "combat1" } })
+      .mockResolvedValueOnce({ data: { right: { waves: [] } } });
+    await expect(fetchNode("dd7", "A3", "token")).resolves.toMatchObject({ combat: { right: { waves: [] } } });
+    expect(mockMsfApiFetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("propagates combat authentication failures so route token refresh can retry", async () => {
+    mockMsfApiFetch
+      .mockResolvedValueOnce({ data: { combatId: "combat1" } })
+      .mockRejectedValueOnce(new Error("MSF API error 401"));
+    await expect(fetchNode("dd7", "A3", "token")).rejects.toThrow("MSF API error 401");
+  });
+
   it("counts combat rooms in a sparse live rays grid without the entrance", async () => {
     mockMsfApiFetch.mockResolvedValue({
       data: [
