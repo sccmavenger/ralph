@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getValidAccessTokenWithRefresh as getValidAccessToken } from "@/lib/auth";
-import { msfApiFetch } from "@/lib/msf-api";
+import { fetchFullRoster } from "@/lib/msf-roster";
 import { calculateRoomReadiness, RoomReadiness, Character } from "@/lib/tower-readiness";
 import { fetchTowerRooms } from "@/lib/tower-fetcher";
 
@@ -15,9 +15,6 @@ interface RosterCharacter {
   power?: number;
 }
 
-interface RosterResponse {
-  data?: RosterCharacter[];
-}
 
 export async function GET(request: NextRequest) {
   const userToken = await getValidAccessToken();
@@ -35,14 +32,11 @@ export async function GET(request: NextRequest) {
   try {
     // Run roster fetch and tower-rooms fetch in parallel.
     const [rosterData, rooms] = await Promise.all([
-      msfApiFetch<RosterResponse>({
-        path: "/player/v1/roster?charInfo=full&traitFormat=id&page=1&perPage=500",
-        accessToken: userToken,
-      }),
+      fetchFullRoster<RosterCharacter>(userToken),
       fetchTowerRooms(towerId),
     ]);
 
-    const roster: Character[] = (rosterData.data || [])
+    const roster: Character[] = rosterData
       .filter((c) => (c.power || 0) > 0) // only owned/unlocked characters
       .map((c) => ({
         id: c.id,

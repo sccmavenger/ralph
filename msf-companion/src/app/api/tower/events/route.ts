@@ -65,7 +65,7 @@ function calculateCurrentWeek(startTime: string | number): number {
   return diffDays < 7 ? 1 : 2;
 }
 
-export async function GET(request?: Request) {
+export async function GET(request: Request) {
   const searchParams = request ? new URL(request.url).searchParams : new URLSearchParams();
   const debug = searchParams.get("debug") === "true";
 

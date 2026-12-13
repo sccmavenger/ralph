@@ -1,132 +1,33 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { GET } from "./route";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { GET } from "./route";
+import { fetchTowerRooms, type TowerRoom } from "@/lib/tower-fetcher";
+vi.mock("@/lib/tower-fetcher", () => ({ fetchTowerRooms: vi.fn() }));
+const fetchRooms = vi.mocked(fetchTowerRooms);
+const request = (query = "") => new NextRequest(`http://localhost/api/tower/rooms${query}`);
+beforeEach(() => vi.resetAllMocks());
 
-vi.mock("@/lib/session", () => ({
-  getSession: vi.fn(),
-}));
-
-vi.mock("@/lib/msf-api", () => ({
-  msfApiFetch: vi.fn(),
-}));
-
-import { getSession } from "@/lib/session";
-import { msfApiFetch } from "@/lib/msf-api";
-
-function createRequest(url: string): NextRequest {
-  return new NextRequest(new URL(url, "http://localhost:3000"));
-}
-
-describe("Tower Rooms API Route", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+describe("public tower room metadata route", () => {
+  it("rejects missing tower ID before fetching", async () => {
+    expect((await GET(request())).status).toBe(400);
+    expect(fetchRooms).not.toHaveBeenCalled();
   });
-
-  it("returns 401 when user is not authenticated", async () => {
-    (getSession as any).mockResolvedValue({ accessToken: undefined });
-
-    const response = await GET(createRequest("/api/tower/rooms?towerId=tower1"));
-    const data = await response.json();
-
-    expect(response.status).toBe(401);
-    expect(data.error).toBe("Unauthorized");
-  });
-
-  it("returns 400 when towerId is missing", async () => {
-    (getSession as any).mockResolvedValue({ accessToken: "valid-token" });
-
-    const response = await GET(createRequest("/api/tower/rooms"));
-    const data = await response.json();
-
-    expect(response.status).toBe(400);
-    expect(data.error).toBe("towerId query parameter required");
-  });
-
-  it("returns 404 when tower is not found", async () => {
-    (getSession as any).mockResolvedValue({ accessToken: "valid-token" });
-    (msfApiFetch as any).mockRejectedValue(new Error("MSF API error 404: Not Found"));
-
-    const response = await GET(createRequest("/api/tower/rooms?towerId=bad-id"));
-    const data = await response.json();
-
-    expect(response.status).toBe(404);
-    expect(data.error).toBe("Tower not found");
-  });
-
-  it("returns rooms ordered by ray (A, B, C) and room ID", async () => {
-    (getSession as any).mockResolvedValue({ accessToken: "valid-token" });
-    (msfApiFetch as any).mockResolvedValue({
-      rays: [
-        {
-          id: "ray_b",
-          rooms: [
-            { id: "room_b1", name: "B1", traits: ["Mutant"], minGearTier: 16, minStars: 5, minLevel: 85, week: 1 },
-          ],
-        },
-        {
-          id: "ray_a",
-          rooms: [
-            { id: "room_a2", name: "A2", traits: ["Bio"], minGearTier: 17, minStars: 6, minLevel: 90, week: 2 },
-            { id: "room_a1", name: "A1", traits: ["Tech"], minGearTier: 15, minStars: 4, minLevel: 80, week: 1 },
-          ],
-        },
-      ],
-    });
-
-    const response = await GET(createRequest("/api/tower/rooms?towerId=tower1"));
-    const data = await response.json();
-
+  it("returns the normalized rooms from the shared game-data fetcher", async () => {
+    const rooms: TowerRoom[] = [{ id: "A1", name: "A1", rayId: "A", requirements: { traits: [], minGearTier: 0, minStars: 0, minLevel: 0, minCharacters: 5, maxCharacters: 5, specificCharacters: [], filters: [] }, week: 1 }];
+    fetchRooms.mockResolvedValue(rooms);
+    const response = await GET(request("?towerId=tower1"));
     expect(response.status).toBe(200);
-    expect(data).toHaveLength(3);
-    // Ray A rooms first, sorted by ID
-    expect(data[0].rayId).toBe("ray_a");
-    expect(data[0].id).toBe("room_a1");
-    expect(data[1].rayId).toBe("ray_a");
-    expect(data[1].id).toBe("room_a2");
-    // Then ray B
-    expect(data[2].rayId).toBe("ray_b");
-    expect(data[2].id).toBe("room_b1");
+    expect(await response.json()).toEqual(rooms);
+    expect(fetchRooms).toHaveBeenCalledWith("tower1");
   });
-
-  it("passes user access token to msfApiFetch", async () => {
-    (getSession as any).mockResolvedValue({ accessToken: "user-token-123" });
-    (msfApiFetch as any).mockResolvedValue({ rays: [] });
-
-    await GET(createRequest("/api/tower/rooms?towerId=tower1"));
-
-    expect(msfApiFetch).toHaveBeenCalledWith({
-      path: "/player/v1/survivalTowers/tower1",
-      accessToken: "user-token-123",
-    });
+  it("reports unknown towers as not found", async () => {
+    fetchRooms.mockRejectedValue(new Error("MSF API error 404"));
+    const response = await GET(request("?towerId=missing"));
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Tower not found" });
   });
-
-  it("correctly maps room requirements and week", async () => {
-    (getSession as any).mockResolvedValue({ accessToken: "valid-token" });
-    (msfApiFetch as any).mockResolvedValue({
-      rays: [
-        {
-          id: "ray_a",
-          rooms: [
-            { id: "room_1", name: "Floor 1", traits: ["Mutant", "X-Men"], minGearTier: 17, minStars: 7, minLevel: 95, week: 2 },
-          ],
-        },
-      ],
-    });
-
-    const response = await GET(createRequest("/api/tower/rooms?towerId=tower1"));
-    const data = await response.json();
-
-    expect(data[0]).toEqual({
-      id: "room_1",
-      rayId: "ray_a",
-      name: "Floor 1",
-      requirements: {
-        traits: ["Mutant", "X-Men"],
-        minGearTier: 17,
-        minStars: 7,
-        minLevel: 95,
-      },
-      week: 2,
-    });
+  it("does not turn an upstream failure into an empty successful room list", async () => {
+    fetchRooms.mockRejectedValue(new Error("MSF API error 503"));
+    expect((await GET(request("?towerId=tower1"))).status).toBe(500);
   });
 });
